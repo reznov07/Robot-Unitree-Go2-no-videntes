@@ -1,83 +1,71 @@
-# 🐕‍🦺 Sistema de Navegación Asistida y Guía Auditiva — Robot Unitree Go2
+# 🤖 Guía Auditiva Autónoma con Unitree Go2 (ROS 2 Foxy)
 
-Sistema robótico asistencial desarrollado sobre la plataforma cuadrúpeda **Unitree Go2**, diseñado para asistir en el desplazamiento seguro de **personas no videntes** en entornos interiores mediante mapeo autónomo, detección de obstáculos en tiempo real y control interactivo por comandos de voz.
+Este repositorio contiene la implementación del sistema de navegación y guía auditiva para personas no videntes, desarrollado sobre el robot cuadrúpedo **Unitree Go2**, utilizando **ROS 2 Foxy** en Ubuntu 20.04.
 
----
+El proyecto integra mapeo 3D (SLAM), navegación autónoma (Nav2) y alertas de audio mediante la API del robot.
 
-## 📋 Descripción del Proyecto
-
-Este proyecto forma parte de las iniciativas de innovación tecnológica de **UTA-DICI** en el Departamento de Ingeniería en Computación e Informática de la **Universidad de Tarapacá (Arica, Chile)**. 
-
-El sistema aprovecha los sensores integrados del Unitree Go2 (LiDAR 4D, cámaras y ultrasonido) junto con interfaces parlantes para ofrecer:
-* **Mapeo de entornos interiores:** Escaneo y registro de zonas navegables para establecer rutas seguras.
-* **Detección y evasión de obstáculos:** Monitoreo continuo del camino con alertas tempranas por voz.
-* **Control por comandos de voz:** Interacción intuitiva para el usuario (*pausar*, *reanudar*, *reiniciar*, *apagar*) y protocolos exclusivos para el administrador.
-* **Restricciones de inactividad:** Temporizadores de seguridad para resguardar la operatividad del robot.
+## 📋 Tabla de Contenidos
+1. [Contexto del Proyecto](#-contexto-del-proyecto)
+2. [Requisitos Previos](#-requisitos-previos)
+3. [Arquitectura de Software](#-arquitectura-de-software)
+4. [Modelo 3D y Validación en RViz](#-modelo-3d-y-validación-en-rviz)
+5. [Módulos del Código](#-módulos-del-código)
+6. [Cómo Ejecutar el Proyecto](#-cómo-ejecutar-el-proyecto)
 
 ---
 
-## 📂 Estructura del Repositorio
+## 🎯 Contexto del Proyecto
+El objetivo es asistir a personas con discapacidad visual en entornos indoor (UTA-DICI). El robot utiliza sus sensores para mapear el entorno, navegar a coordenadas específicas (waypoints) y emitir sonidos guía mediante su altavoz integrado al llegar a los destinos o detectar obstáculos.
 
-```text
-Robot-Unitree-Go2-no-videntes/
-├── unitree_sdk2_python-master/   # SDK oficial de Unitree en Python para comunicación con el robot
-├── voz_pc.py                     # Módulo principal de reconocimiento y síntesis de comandos por voz
-└── README.md                     # Documentación del proyecto
-```
+## 🛠️ Requisitos Previos
+- Ubuntu 20.04 con ROS 2 Foxy.
+- SDK del Unitree Go2 (compilado en el workspace `cyclonedds_ws`).
+- Dependencias de Nav2 (`nav2_simple_commander`, `nav2_bringup`).
+- No se requiere `foxglove_bridge` (se omitió intencionalmente por falta de soporte binario en Foxy).
 
----
+## 🏗️ Arquitectura de Software
+El sistema se comunica mediante **CycloneDDS** y se divide en tres capas principales:
+1. **Percepción y Mapeo:** Generación de mapas (`.pgm`/`.yaml`) y detección de obstáculos.
+2. **Planificación (Nav2):** Recepción de waypoints y control de trayectoria.
+3. **Actuación y Feedback:** Envío de peticiones de audio (`/api/audiohub/request`) y movimiento de motores.
 
-## 🛠️ Tecnologías Utilizadas
+## 🗺️ Modelo 3D y Validación en RViz
 
-* **Python 3.x:** Lenguaje principal para el desarrollo de la lógica de control y procesamiento de voz.
-* **Unitree SDK2 Python:** Librerías oficiales para la comunicación con los actuadores y sensores del cuadrúpedo.
-* **CycloneDDS:** Middleware de comunicación en tiempo real para el intercambio de mensajes internos.
-* **WebRTC:** Protocolo de baja latencia para la transmisión de datos de sensores y comandos de control.
+### Generación del Modelo 3D (SLAM)
+El entorno fue mapeado utilizando los sensores LiDAR y cámaras del Go2. El mapa generado se guardó localmente:
+- `/home/unitree/mi_mapa.yaml`
+- `/home/unitree/mi_mapa.pgm`
 
----
+### Visualización y Validación en RViz
+La validación del mapa y la localización (AMCL) se realizó en **RViz**. 
+*Nota: Debido a la ejecución por SSH sin entorno gráfico en el robot, RViz se ejecuta de forma remota (en la PC host) suscribiéndose a los tópicos de ROS 2 mediante DDS.*
 
-## 🚀 Instalación y Uso
+En RViz se verificó:
+- La correcta alineación del mapa con la odometría.
+- El *TF tree* (Transformaciones) del robot (base_link a map).
+- La detección de obstáculos en tiempo real mediante el sensor de visión.
 
-### 1. Clonar el repositorio
+*(Se recomienda agregar una captura de pantalla de RViz aquí mostrando el mapa y el robot)*
+
+## 💻 Módulos del Código (Scripts de Python)
+
+El código implementa la lógica real de navegación y audio, eliminando dependencias innecesarias y resolviendo los conflictos de comunicación del SDK.
+
+### 1. Navegación por Waypoints (`waypoint_navigator.py`)
+Utiliza el módulo `nav2_simple_commander` para enviar coordenadas (X, Y, Yaw) al robot. Incluye un algoritmo de monitoreo de progreso y corrección de trayectoria para mitigar la deriva física (ajuste de parámetros del controlador DWB).
+
+### 2. Integración de Audio (`audio_guide_node.py`)
+Publica mensajes en el tópico `/api/audiohub/request` utilizando el tipo de mensaje `unitree_api/msg/Request`.
+- **API ID 3001:** Sonido de advertencia (obstáculo cercano).
+- **API ID 3002:** Sonido de éxito (destino alcanzado).
+
+### 3. Visión Artificial (ORB)
+Se integró el algoritmo **ORB (Oriented FAST and Rotated BRIEF)** para la extracción de características y detección de puntos clave. Este módulo se encarga de disparar la alerta de audio (API ID 3001) cuando la cámara detecta un obstáculo a menos de 50 cm.
+
+## 🚀 Cómo Ejecutar el Proyecto
+
+1. **Compilar el workspace:**
 ```bash
-git clone https://github.com/reznov07/Robot-Unitree-Go2-no-videntes.git
-cd Robot-Unitree-Go2-no-videntes
-```
-
-### 2. Configurar el SDK de Unitree
-Ingresa a la carpeta del SDK e instala las dependencias necesarias según la documentación oficial de Unitree:
-```bash
-cd unitree_sdk2_python-master
-pip install -e .
-```
-
-### 3. Ejecutar el módulo de control por voz
-Asegúrate de estar conectado a la red del robot Unitree Go2 y ejecuta el script de voz desde la raíz del proyecto:
-```bash
-cd ..
-python voz_pc.py
-```
-
----
-
-## 🎙️ Protocolos de Comandos por Voz
-
-### Modo Usuario
-* **`"Pausar"`**: Detiene temporalmente el recorrido del robot (tiempo límite de espera: 10 minutos).
-* **`"Reanudar"`**: Continúa el desplazamiento hacia el punto de destino.
-* **`"Reiniciar"`**: Vuelve al menú inicial de selección de ruta.
-* **`"Apagar"`**: Desactiva los módulos operativos del robot de forma segura.
-
-### Modo Administrador
-* **`"Administrador"`**: Habilita los protocolos de configuración y prueba.
-* **`"Escaneo del lugar"`**: Inicia el mapeo del terreno mediante sensores LiDAR.
-* **`"Prueba de rutas"` / `"Prueba de proximidad de objetos"`**: Permite calibrar distancias y sensores antes de operar con el usuario.
-
----
-
-## 👥 Equipo y Créditos
-
-* **Autor / Desarrollador:** Ivan Callasaya
-* **Profesor Asignatura (Proyecto 4):** Diego Aracena
-* **Dirección y Supervisión (UTA-DICI):** Ricardo Valdivia Pinto / Miguel Trigo Zapata
-* **Institución:** Facultad de Ingeniería — Universidad de Tarapacá, Arica, Chile.
+cd /home/unitree/cyclonedds_ws
+colcon build --packages-select go2_robot_sdk
+source install/setup.bash
